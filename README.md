@@ -174,3 +174,4 @@ This project interacts directly with hardware using reverse engineered protocols
   * dreamcheekyusb: https://github.com/gbrayut/dreamcheekyusb
   * omen-light: https://github.com/chiahsing/omen-light
   
+# OpenRGB
