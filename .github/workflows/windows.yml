@@ -1,0 +1,65 @@
+name: Build Windows
+
+# Builds this fork (OpenRGB with two more HyperX devices) the way the GitLab pipeline does.
+# The artifact has the OpenRGB.zip that the installer of LConnectClone uses, and its SHA-256.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.8.3
+
+jobs:
+  build:
+    name: Windows 64-bit
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version number counts the commits
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qt5compat
+          dir: 'C:\'
+          cache: true
+      - name: Put jom and Visual Studio where build-windows.bat looks for them
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\jom.zip"
+          Invoke-WebRequest https://download.qt.io/official_releases/jom/jom_1_1_4.zip -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'd533c1ef49214229681e90196ed2094691e8c4a0a0bef0b2c901debcb562682b') { throw 'jom.zip is not the expected file' }
+          Expand-Archive $zip C:\Qt\jom
+          $expected = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools"
+          if (-not (Test-Path $expected)) {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version '[17,18)' -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw 'Visual Studio 2022 was not found' }
+            New-Item -ItemType Directory -Force (Split-Path $expected) | Out-Null
+            New-Item -ItemType Junction -Path $expected -Target $vs | Out-Null
+          }
+      - name: Build
+        shell: cmd
+        run: scripts\build-windows.bat %QT_VERSION% 2022 64
+      - name: Package
+        run: ./scripts/package-hyperx.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenRGB-HyperX-${{ github.run_number }}
+          path: |
+            OpenRGB.zip
+            OpenRGB.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
