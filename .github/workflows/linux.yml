@@ -1,4 +1,5 @@
 name: Build Linux
+run-name: 'Linux · ${{ github.ref_name }} · #${{ github.run_number }}'
 
 # Same images and steps as the GitLab pipeline. Each package is then installed in clean systems.
 on:

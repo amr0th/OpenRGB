@@ -1,4 +1,5 @@
 name: Build Windows
+run-name: 'Windows · ${{ github.ref_name }} · #${{ github.run_number }}'
 
 # Builds this fork (OpenRGB with two more HyperX devices) the way the GitLab pipeline does.
 # The artifact has the OpenRGB.zip that the installer of LConnectClone uses, and its SHA-256.
