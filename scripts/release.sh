@@ -46,8 +46,8 @@ build_windows() {
     ( cd "$work/src"
       echo "Building for Windows, log in $out/windows.log"
       cmd //c "scripts\\build-windows.bat 6.8.3 2022 64" > "$out/windows.log" 2>&1 || { tail -20 "$out/windows.log"; exit 1; }
-      $shell -NoProfile -ExecutionPolicy Bypass -File scripts/package-hyperx.ps1 )
-    mv "$work/src/OpenRGB.zip" "$work/src/OpenRGB.zip.sha256" "$out/"
+      $shell -NoProfile -ExecutionPolicy Bypass -File scripts/package-hyperx.ps1 -Zip OpenRGB.win.amd64.zip )
+    mv "$work/src/OpenRGB.win.amd64.zip" "$work/src/OpenRGB.win.amd64.zip.sha256" "$out/"
 }
 
 # in_docker <name> <image>, with the commands on the standard input. The same as .github/workflows/linux.yml.
@@ -110,9 +110,14 @@ fi
 
 cd "$out"
 shopt -s nullglob
+# GitHub replaces characters such as ~ and ^ with dots. Doing it first keeps the names in SHA256SUMS.txt right.
+for f in *.zip *.zip.sha256 *.deb *.rpm *.AppImage; do
+    clean=${f//[^A-Za-z0-9._+-]/.}
+    [ "$f" = "$clean" ] || mv -n "$f" "$clean"
+done
 files=(*.zip *.zip.sha256 *.deb *.rpm *.AppImage)
 [ ${#files[@]} -gt 0 ] || fail "there are no packages in $out"
-sha256sum "${files[@]}" > SHA256SUMS.txt
+sha256sum --text "${files[@]}" > SHA256SUMS.txt
 files+=(SHA256SUMS.txt)
 printf '%s\n' "Release $tag of $repo, commit $short:" "${files[@]/#/  }"
 if [ -n "$dry" ]; then echo "Nothing was published. To publish: scripts/release.sh --from \"$out\" $tag"; exit; fi
@@ -139,8 +144,7 @@ id=${upload%/assets}; id=${id##*/}
 undo() { call -X DELETE "$api/$id" >/dev/null || echo "Delete the draft $tag on GitHub yourself" >&2; fail "$1; the files stay in $out. Try again with --from"; }
 for f in "${files[@]}"; do
     echo "Uploading $f"
-    name=${f//^/%5E}
-    answer=$(call -H 'Content-Type: application/octet-stream' --data-binary "@$f" "$upload?name=$name") || undo "$f was not uploaded: $answer"
+    answer=$(call -H 'Content-Type: application/octet-stream' --data-binary "@$f" "$upload?name=${f//+/%2B}") || undo "$f was not uploaded: $answer"
 done
 done_=$(call -X PATCH -d '{"draft":false}' "$api/$id") || undo "the release was not published: $done_"
 echo "Published: $(field html_url <<< "$done_")"
