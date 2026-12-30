@@ -1,0 +1,134 @@
+name: Build Linux
+
+# Same images and steps as the GitLab pipeline. Each package is then installed in clean systems.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HIDAPI: https://gitlab.com/OpenRGBDevelopers/hidapi-hotplug/-/jobs/artifacts/master/download?job=
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deb:
+    name: .deb (Debian ${{ matrix.debian }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [bookworm, trixie]
+    container: registry.gitlab.com/openrgbdevelopers/openrgb-linux-ci-deb-builder:${{ matrix.debian }}-amd64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version number counts the commits
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        run: |
+          ./scripts/build-package-files.sh debian/changelog
+          dpkg-buildpackage -us -B
+          rm -v ../openrgb-dbgsym*.deb
+          mv -v ../openrgb*.deb ./
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenRGB-debian-${{ matrix.debian }}-amd64
+          path: openrgb*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+  rpm:
+    name: .rpm (Fedora 44)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: fedora:44
+    steps:
+      - name: Install the tools # git first: without it, checkout brings no history
+        run: dnf install -y git rpmdevtools dnf-plugins-core libcurl-devel qt6-qtbase-devel wget unzip
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        run: |
+          mkdir /tmp/hidapi
+          wget -nv -O /tmp/hidapi/hidapi.zip "${HIDAPI}Linux+amd64+F43+rpm"
+          unzip /tmp/hidapi/hidapi.zip -d /tmp/hidapi
+          dnf install -y /tmp/hidapi/*.rpm
+          ./scripts/build-package-files.sh fedora/OpenRGB.spec
+          top=/tmp/rpmbuild
+          mkdir -p $top/SPECS $top/SOURCES
+          cp fedora/OpenRGB.spec $top/SPECS
+          cp -rp . $top/SOURCES/OpenRGB
+          dnf builddep -y $top/SPECS/OpenRGB.spec
+          rpmbuild -bb --define "_topdir $top" $top/SPECS/OpenRGB.spec
+          rm -fv $top/RPMS/x86_64/*-debug*.rpm
+          mv -v $top/RPMS/x86_64/openrgb*.rpm ./
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenRGB-fedora-44-x86_64
+          path: openrgb*.rpm
+          if-no-files-found: error
+          retention-days: 30
+
+  appimage:
+    name: AppImage (other distributions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: registry.gitlab.com/openrgbdevelopers/openrgb-linux-ci-deb-builder:trixie-amd64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        run: |
+          export $(dpkg-architecture)
+          ./scripts/build-appimage.sh qt6
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenRGB-AppImage-x86_64
+          path: OpenRGB-x86_64.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+  install:
+    name: Install on ${{ matrix.image }}
+    needs: [deb, rpm]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'debian:bookworm', artifact: OpenRGB-debian-bookworm-amd64, hidapi: 'Linux+amd64+.deb+%28Debian+Bookworm%29' }
+          - { image: 'ubuntu:noble', artifact: OpenRGB-debian-bookworm-amd64, hidapi: 'Linux+amd64+.deb+%28Debian+Bookworm%29' }
+          - { image: 'debian:trixie', artifact: OpenRGB-debian-trixie-amd64, hidapi: 'Linux+amd64+.deb+%28Debian+Trixie%29' }
+          - { image: 'fedora:44', artifact: OpenRGB-fedora-44-x86_64, hidapi: 'Linux+amd64+F43+rpm' }
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+      - name: Install and start
+        run: |
+          if command -v dnf; then dnf install -y curl unzip
+          else export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y curl ca-certificates unzip; fi
+          curl -fsSL -o hidapi.zip "${HIDAPI}${{ matrix.hidapi }}"
+          unzip hidapi.zip -d hidapi
+          if command -v dnf; then dnf install -y ./hidapi/*.rpm ./openrgb*.rpm
+          else apt-get install -y --no-install-recommends ./hidapi/libhidapi-hotplug*.deb ./openrgb*.deb; fi
+          openrgb --version
