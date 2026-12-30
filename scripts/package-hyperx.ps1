@@ -1,6 +1,6 @@
-# Makes OpenRGB.zip, for the vendor\OpenRGB folder of LConnectClone, from the result of build-windows.bat.
+# Makes OpenRGB.win.amd64.zip, for the vendor\OpenRGB folder of LConnectClone, from the result of build-windows.bat.
 # The program is renamed because L-Connect 3 closes every OpenRGB.exe.
-param([string]$Build = 'OpenRGB Windows 64-bit', [string]$Zip = 'OpenRGB.zip')
+param([string]$Build = 'OpenRGB Windows 64-bit', [string]$Zip = 'OpenRGB.win.amd64.zip')
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path "$Build\OpenRGB.exe")) { throw "OpenRGB.exe is not in $Build" }
 $work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())

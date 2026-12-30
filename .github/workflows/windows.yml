@@ -2,7 +2,7 @@ name: Build Windows
 run-name: 'Windows · ${{ github.ref_name }} · #${{ github.run_number }}'
 
 # Builds this fork (OpenRGB with two more HyperX devices) the way the GitLab pipeline does.
-# The artifact has the OpenRGB.zip that the installer of LConnectClone uses, and its SHA-256.
+# The artifact has the same OpenRGB.win.amd64.zip as a release, and its SHA-256.
 on:
   push:
     branches: [main]
@@ -54,13 +54,13 @@ jobs:
         shell: cmd
         run: scripts\build-windows.bat %QT_VERSION% 2022 64
       - name: Package
-        run: ./scripts/package-hyperx.ps1
+        run: ./scripts/package-hyperx.ps1 -Zip OpenRGB.win.amd64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: OpenRGB-HyperX-${{ github.run_number }}
           path: |
-            OpenRGB.zip
-            OpenRGB.zip.sha256
+            OpenRGB.win.amd64.zip
+            OpenRGB.win.amd64.zip.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
