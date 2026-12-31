@@ -47,6 +47,7 @@ build_windows() {
       echo "Building for Windows, log in $out/windows.log"
       cmd //c "scripts\\build-windows.bat 6.8.3 2022 64" > "$out/windows.log" 2>&1 || { tail -20 "$out/windows.log"; exit 1; }
       $shell -NoProfile -ExecutionPolicy Bypass -File scripts/package-hyperx.ps1 -Zip OpenRGB.win.amd64.zip )
+    ! grep -qaF "$(basename "$HOME")" "$work/src/OpenRGB Windows 64-bit/OpenRGB.exe" || echo "WARNING: the name of your user folder is in OpenRGB.exe"
     mv "$work/src/OpenRGB.win.amd64.zip" "$work/src/OpenRGB.win.amd64.zip.sha256" "$out/"
 }
 
@@ -102,7 +103,8 @@ else
     out=$root/build/$tag # ignored by git
     [ ! -e "$out" ] || fail "$out exists already; delete it, or publish it with --from"
     mkdir -p "$out"
-    work=$(mktemp -d)
+    # Not in the temporary folder: the program keeps the paths of its source, and that one has the name of the user.
+    work=$(mktemp -d "$root/build/work-XXXXXX")
     trap 'rm -rf "$work"' EXIT
     [ -z "$windows" ] || build_windows
     [ -z "$linux" ] || build_linux
